@@ -1,0 +1,5 @@
+version: 1.2.0
+id: rubric-6
+criteria:
+  quality:
+    weight: 1.0
