@@ -1,0 +1,109 @@
+{
+  "report_id": "1a6cac5d-de3d-48d3-94fc-978a31f09b88",
+  "contract_id": "week5-event-sourcing-events",
+  "snapshot_id": "d12195503647d6875eb33da8bbdc680c04970e690030c22c98a21c5b1b363596",
+  "run_timestamp": "2026-03-30T18:46:16Z",
+  "total_checks": 8,
+  "passed": 8,
+  "failed": 0,
+  "warned": 0,
+  "errored": 0,
+  "results": [
+    {
+      "check_id": "week5.recorded_after_occurred",
+      "column_name": "recorded_at vs occurred_at",
+      "check_type": "timestamp_order",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "recorded_at >= occurred_at",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.sequence.monotonic",
+      "column_name": "sequence_number",
+      "check_type": "monotonic_per_aggregate",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "1..n without gaps per aggregate",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.event_type.pascalcase",
+      "column_name": "event_type",
+      "check_type": "pascalcase_registered",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "{'DocumentProcessed'}",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.payload.json_schema",
+      "column_name": "payload",
+      "check_type": "json_schema",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "DocumentProcessed schema",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.metadata.correlation.uuid",
+      "column_name": "metadata.correlation_id",
+      "check_type": "uuid",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "valid UUID v4",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.aggregate_type.pascalcase",
+      "column_name": "aggregate_type",
+      "check_type": "regex",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "^[A-Z][a-zA-Z0-9]*$",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.schema_version.semver",
+      "column_name": "schema_version",
+      "check_type": "semver",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "semver pattern",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week5.event_numeric.drift",
+      "column_name": "sequence_number",
+      "check_type": "statistical_drift",
+      "status": "PASS",
+      "actual_value": "mean=6.0000 (baseline established)",
+      "expected": "baseline",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": "Established statistical baseline for drift detection."
+    }
+  ]
+}

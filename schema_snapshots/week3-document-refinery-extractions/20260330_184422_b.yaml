@@ -1,0 +1,3 @@
+inferred:
+  extracted_facts:
+  - confidence: int

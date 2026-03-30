@@ -1,0 +1,127 @@
+{
+  "report_id": "3034e067-c419-4103-bac4-4e7fb2013e62",
+  "contract_id": "week3-document-refinery-extractions",
+  "snapshot_id": "b4172ba87d74dc8146436aaebc4b98a89d4125c89ba13ab99f80532f732476e3",
+  "run_timestamp": "2026-03-30T18:44:10Z",
+  "total_checks": 9,
+  "passed": 8,
+  "failed": 1,
+  "warned": 0,
+  "errored": 0,
+  "results": [
+    {
+      "check_id": "week3.doc_id.uuid",
+      "column_name": "doc_id",
+      "check_type": "uuid",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "valid UUID v4",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.source_hash.sha256",
+      "column_name": "source_hash",
+      "check_type": "pattern",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "^[a-f0-9]{64}$",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.extracted_facts.non_empty",
+      "column_name": "extracted_facts",
+      "check_type": "array_min_items",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "len>=1",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.extracted_facts.confidence.range",
+      "column_name": "extracted_facts[*].confidence",
+      "check_type": "range",
+      "status": "FAIL",
+      "actual_value": "failing=5",
+      "expected": "min>=0.0, max<=1.0",
+      "severity": "CRITICAL",
+      "records_failing": 5,
+      "sample_failing": [
+        "8750f7fb-5f9e-474c-9bc5-aec822da7e10",
+        "e9f86738-38c5-404c-a032-3ab02cf90ea1",
+        "53248aa4-ad9f-4e9a-bc8f-383592659166",
+        "0685440c-ab72-487b-90df-8d83ca41a52f",
+        "767541bf-3884-466c-9f51-0fcd8ab0fa96"
+      ],
+      "message": "confidence is in 0\u2013100 range, not 0.0\u20131.0. Breaking change detected."
+    },
+    {
+      "check_id": "week3.entities.type.enum",
+      "column_name": "entities[*].type",
+      "check_type": "enum",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "{'OTHER', 'ORG', 'DATE', 'LOCATION', 'PERSON', 'AMOUNT'}",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.processing_time_ms.positive",
+      "column_name": "processing_time_ms",
+      "check_type": "range",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "min>=1, max<=None",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.extraction_model.pattern",
+      "column_name": "extraction_model",
+      "check_type": "regex",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "^(claude|gpt)-",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.entity_refs.valid",
+      "column_name": "extracted_facts[*].entity_refs",
+      "check_type": "entity_refs_in_entities",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "refs in entities[]",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": ""
+    },
+    {
+      "check_id": "week3.fact_confidence.drift",
+      "column_name": "extracted_facts[*].confidence",
+      "check_type": "statistical_drift",
+      "status": "PASS",
+      "actual_value": "mean=5.8000 (baseline established)",
+      "expected": "baseline",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": "Established statistical baseline for drift detection."
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+version: 2
+models:
+- name: events
+  columns:
+  - name: event_id
+    tests:
+    - not_null
+    - unique
+  - name: aggregate_id
+    tests:
+    - not_null
+  - name: sequence_number
+    tests:
+    - not_null

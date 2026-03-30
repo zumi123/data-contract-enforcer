@@ -1,0 +1,9 @@
+{
+  "run_date": "2026-03-30",
+  "prompt_hash": "verdict-v1",
+  "total_outputs": 10,
+  "schema_violations": 0,
+  "violation_rate": 0.0,
+  "trend": "stable",
+  "baseline_violation_rate": 0.0
+}

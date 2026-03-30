@@ -1,0 +1,12 @@
+{
+  "week3-document-refinery-extractions:week3.fact_confidence.drift": {
+    "mean": 5.8,
+    "std": 15.820974708934362,
+    "n": 55
+  },
+  "week5-event-sourcing-events:week5.event_numeric.drift": {
+    "mean": 6.0,
+    "std": 3.191423692521127,
+    "n": 55
+  }
+}

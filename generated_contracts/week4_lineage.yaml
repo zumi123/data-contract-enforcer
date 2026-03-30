@@ -1,0 +1,9 @@
+kind: DataContract
+apiVersion: v3.0.0
+id: week4-lineage-snapshots
+info:
+  title: Week 4 Lineage
+  version: 1.0.0
+enforcer:
+  contract_id: week4-lineage-snapshots
+  machine_checks: []

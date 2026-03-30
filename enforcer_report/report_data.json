@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-03-30T18:47:33Z",
+  "data_health_score": 74,
+  "narrative": "Data health score is 74/100 based on 16 of 17 checks passing, adjusted for 1 critical contract breaches.",
+  "violations_by_severity": {
+    "CRITICAL": 1,
+    "HIGH": 0,
+    "MEDIUM": 0
+  },
+  "top_violations_plain_language": [
+    {
+      "check_id": "week3.extracted_facts.confidence.range",
+      "message": "confidence is in 0\u2013100 range, not 0.0\u20131.0. Breaking change detected.",
+      "severity": "CRITICAL",
+      "records_failing": 5
+    }
+  ],
+  "schema_changes_summary": "See validation_reports/schema_evolution_*.json for the past 7 days.",
+  "ai_risk": {
+    "embedding_drift": "Within threshold if PASS from ai_extensions.",
+    "llm_output_schema": "Stable if violation rate not rising."
+  },
+  "recommended_actions": [
+    {
+      "priority": 1,
+      "action": "Update src/week3/extractor.py to emit extracted_facts.confidence as float 0.0\u20131.0 per contract week3-document-refinery-extractions clause extracted_facts.confidence.range."
+    },
+    {
+      "priority": 2,
+      "action": "Re-run ContractGenerator after the fix and reset schema_snapshots/baselines.json statistical baselines for confidence."
+    },
+    {
+      "priority": 3,
+      "action": "Notify week4-cartographer owners via blast-radius list in lineage.downstream before the next lineage snapshot export."
+    }
+  ],
+  "raw": {
+    "validation_reports_loaded": 2,
+    "violation_records": 2
+  }
+}

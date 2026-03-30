@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["doc_id", "source_path", "content_preview"],
+  "properties": {
+    "doc_id": { "type": "string", "format": "uuid" },
+    "source_path": { "type": "string", "minLength": 1 },
+    "content_preview": { "type": "string", "maxLength": 8000 }
+  },
+  "additionalProperties": false
+}

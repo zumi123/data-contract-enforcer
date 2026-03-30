@@ -1,0 +1,9 @@
+kind: DataContract
+apiVersion: v3.0.0
+id: langsmith-traces
+info:
+  title: LangSmith Traces
+  version: 1.0.0
+enforcer:
+  contract_id: langsmith-traces
+  machine_checks: []

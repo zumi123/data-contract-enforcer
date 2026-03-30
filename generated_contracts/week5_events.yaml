@@ -1,0 +1,81 @@
+kind: DataContract
+apiVersion: v3.0.0
+id: week5-event-sourcing-events
+info:
+  title: "Week 5 Event Sourcing \u2014 Event Records"
+  version: 1.0.0
+  owner: week5-team
+  description: Append-only event log with schema-versioned payloads.
+servers:
+  local:
+    type: local
+    path: outputs/week5/events.jsonl
+    format: jsonl
+terms:
+  usage: Internal platform events.
+  limitations: Monotonic sequence per aggregate.
+schema:
+  event_id:
+    type: string
+    format: uuid
+    required: true
+  event_type:
+    type: string
+    required: true
+  sequence_number:
+    type: integer
+    minimum: 1
+    required: true
+lineage:
+  upstream: []
+  downstream:
+  - id: week7-contract-enforcer
+    description: Payload validation and violation attribution
+    fields_consumed:
+    - payload
+    - event_type
+    - aggregate_id
+    breaking_if_changed:
+    - payload
+    - schema_version
+profiling:
+  row_count: 55
+enforcer:
+  contract_id: week5-event-sourcing-events
+  machine_checks:
+  - id: week5.recorded_after_occurred
+    column_name: recorded_at vs occurred_at
+    check_type: timestamp_order
+    severity: CRITICAL
+  - id: week5.sequence.monotonic
+    column_name: sequence_number
+    check_type: monotonic_per_aggregate
+    severity: CRITICAL
+  - id: week5.event_type.pascalcase
+    column_name: event_type
+    check_type: pascalcase_registered
+    registry:
+    - DocumentProcessed
+    severity: CRITICAL
+  - id: week5.payload.json_schema
+    column_name: payload
+    check_type: json_schema
+    schema_path: contracts/schemas/events/DocumentProcessed.json
+    severity: CRITICAL
+  - id: week5.metadata.correlation.uuid
+    column_name: metadata.correlation_id
+    check_type: uuid
+    severity: HIGH
+  - id: week5.aggregate_type.pascalcase
+    column_name: aggregate_type
+    check_type: regex
+    pattern: ^[A-Z][a-zA-Z0-9]*$
+    severity: MEDIUM
+  - id: week5.schema_version.semver
+    column_name: schema_version
+    check_type: semver
+    severity: LOW
+  - id: week5.event_numeric.drift
+    column_name: sequence_number
+    check_type: statistical_drift
+    severity: MEDIUM

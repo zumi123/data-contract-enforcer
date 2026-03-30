@@ -1,0 +1,4 @@
+inferred:
+  event_type: string
+  sequence_number: int
+  payload: object

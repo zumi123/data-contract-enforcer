@@ -1,0 +1,159 @@
+kind: DataContract
+apiVersion: v3.0.0
+id: week3-document-refinery-extractions
+info:
+  title: "Week 3 Document Refinery \u2014 Extraction Records"
+  version: 1.0.0
+  owner: week3-team
+  description: One record per processed document with extracted facts and entities.
+servers:
+  local:
+    type: local
+    path: outputs/week3/extractions.jsonl
+    format: jsonl
+terms:
+  usage: Internal inter-system data contract.
+  limitations: "confidence must remain in 0.0\u20131.0 float range."
+schema:
+  doc_id:
+    type: string
+    format: uuid
+    required: true
+    unique: true
+    description: Primary key UUIDv4.
+  source_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+    required: true
+  extracted_facts:
+    type: array
+    minItems: 1
+    items:
+      confidence:
+        type: number
+        minimum: 0.0
+        maximum: 1.0
+        required: true
+  extraction_model:
+    type: string
+    pattern: ^(claude|gpt)-
+    required: true
+quality:
+  type: SodaChecks
+  specification:
+    checks for extractions:
+    - missing_count(doc_id) = 0
+    - duplicate_count(doc_id) = 0
+    - min(confidence_mean) >= 0.0
+    - max(confidence_mean) <= 1.0
+    - row_count >= 1
+lineage:
+  upstream: []
+  downstream:
+  - id: table-outputs/week3/extractions
+    description: Consumes via PRODUCES
+    fields_consumed:
+    - doc_id
+    - extracted_facts
+    - extraction_model
+    breaking_if_changed:
+    - extracted_facts.confidence
+    - doc_id
+  - id: src/week4/cartographer.py
+    description: Consumes via CONSUMES
+    fields_consumed:
+    - doc_id
+    - extracted_facts
+    - extraction_model
+    breaking_if_changed:
+    - extracted_facts.confidence
+    - doc_id
+  - id: table-extracted_facts.confidence
+    description: Consumes via PRODUCES
+    fields_consumed:
+    - doc_id
+    - extracted_facts
+    - extraction_model
+    breaking_if_changed:
+    - extracted_facts.confidence
+    - doc_id
+profiling:
+  numeric:
+    extracted_facts.confidence:
+      count: 55
+      min: 0.85
+      max: 59.3
+      mean: 5.8
+      std: 15.820974708934362
+      p25: 0.85
+      p50: 0.85
+      p75: 0.85
+      p95: 53.89999999999999
+      p99: 58.22
+  ydata_profiling: true
+  sample_confidence_values:
+  - 0.85
+  - 0.85
+  - 0.85
+  - 0.85
+  - 0.85
+llm_annotations:
+  extracted_facts.confidence:
+    description: 'Auto-annotated: extracted_facts.confidence observed in extraction
+      pipeline output.'
+    business_rule: extracted_facts.confidence must remain consistent with upstream
+      document processing.
+    cross_column: Correlate with doc_id and source_hash for traceability.
+enforcer:
+  contract_id: week3-document-refinery-extractions
+  machine_checks:
+  - id: week3.doc_id.uuid
+    column_name: doc_id
+    check_type: uuid
+    severity: CRITICAL
+  - id: week3.source_hash.sha256
+    column_name: source_hash
+    check_type: pattern
+    pattern: ^[a-f0-9]{64}$
+    severity: CRITICAL
+  - id: week3.extracted_facts.non_empty
+    column_name: extracted_facts
+    check_type: array_min_items
+    min_items: 1
+    severity: CRITICAL
+  - id: week3.extracted_facts.confidence.range
+    column_name: extracted_facts[*].confidence
+    check_type: range
+    min: 0.0
+    max: 1.0
+    severity: CRITICAL
+  - id: week3.entities.type.enum
+    column_name: entities[*].type
+    check_type: enum
+    values:
+    - PERSON
+    - ORG
+    - LOCATION
+    - DATE
+    - AMOUNT
+    - OTHER
+    severity: CRITICAL
+  - id: week3.processing_time_ms.positive
+    column_name: processing_time_ms
+    check_type: range
+    min: 1
+    max: null
+    severity: HIGH
+  - id: week3.extraction_model.pattern
+    column_name: extraction_model
+    check_type: regex
+    pattern: ^(claude|gpt)-
+    severity: MEDIUM
+  - id: week3.entity_refs.valid
+    column_name: extracted_facts[*].entity_refs
+    check_type: entity_refs_in_entities
+    severity: CRITICAL
+  - id: week3.fact_confidence.drift
+    column_name: extracted_facts[*].confidence
+    check_type: statistical_drift
+    severity: HIGH

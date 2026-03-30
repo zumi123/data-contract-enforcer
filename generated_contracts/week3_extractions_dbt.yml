@@ -1,0 +1,17 @@
+version: 2
+models:
+- name: extractions
+  columns:
+  - name: doc_id
+    tests:
+    - not_null
+    - unique
+  - name: source_hash
+    tests:
+    - not_null
+  - name: extracted_facts
+    tests:
+    - accepted_values:
+        values:
+        - non_empty
+        quote: false

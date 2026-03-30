@@ -1,0 +1,41 @@
+{
+  "contract_id": "week3-document-refinery-extractions",
+  "since": "7 days ago",
+  "snapshot_old": "20260330_184422_a.yaml",
+  "snapshot_new": "20260330_184422_b.yaml",
+  "changes": [
+    {
+      "path": "extracted_facts",
+      "change_type": "change_type_narrowing",
+      "old": [
+        {
+          "confidence": "float"
+        }
+      ],
+      "new": [
+        {
+          "confidence": "int"
+        }
+      ],
+      "backward_compatible": true
+    }
+  ],
+  "compatibility_verdict": "BREAKING",
+  "migration_impact": {
+    "contract_id": "week3-document-refinery-extractions",
+    "compatibility_verdict": "BREAKING",
+    "diff_human_readable": "- path: extracted_facts\n  change_type: change_type_narrowing\n  old:\n  - confidence: float\n  new:\n  - confidence: int\n  backward_compatible: true\n",
+    "per_consumer_failure_modes": [
+      {
+        "consumer": "week4-cartographer",
+        "failure": "Metadata mapping assumes confidence in [0,1]; wrong scale breaks graph weights."
+      }
+    ],
+    "migration_checklist": [
+      "Revert producer scale to 0.0\u20131.0 float or multiply downstream by 0.01",
+      "Re-run ContractGenerator and establish new statistical baseline",
+      "Notify downstream owners listed in lineage.downstream"
+    ],
+    "rollback_plan": "Revert commit changing confidence scaling; restore previous outputs/week3 snapshot."
+  }
+}
