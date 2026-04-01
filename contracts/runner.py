@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""ValidationRunner: execute machine_checks from contract YAML against JSONL; drift vs baselines."""
+"""
+ValidationRunner: execute `enforcer.machine_checks` from contract YAML against JSONL.
+
+Each result's `check_id` maps 1:1 to a contract clause (same id in generated YAML). Checks include
+structural rules (uuid, regex, json_schema), cross-field rules (entity_refs, timestamp order,
+monotonic sequences), and statistical drift vs `schema_snapshots/baselines.json`. Missing columns
+or unknown check types yield ERROR with a message, not a crash.
+"""
 from __future__ import annotations
 
 import argparse
@@ -97,6 +104,8 @@ def run_checks(
                 r = _check_pascal_registered(rows, chk)
             elif ctype == "semver":
                 r = _check_semver(rows)
+            elif ctype == "token_count_valid":
+                r = _check_token_count(rows, chk)
             else:
                 r = {
                     "check_id": cid,
@@ -123,6 +132,8 @@ def run_checks(
                 "sample_failing": [],
                 "message": str(ex),
             }
+        if isinstance(r, dict) and "contract_clause_ref" not in r:
+            r["contract_clause_ref"] = cid
         results.append(r)
 
     save_baselines(baselines)
@@ -131,10 +142,18 @@ def run_checks(
 
 def _check_uuid(rows: list[dict], chk: dict, col: str) -> dict[str, Any]:
     fail_ids: list[str] = []
+    chk_id = chk.get("id", "")
+    if "fact_id" in col or "fact_id" in chk_id:
+        for r in rows:
+            for f in r.get("extracted_facts") or []:
+                v = f.get("fact_id")
+                if not _uuid_ok(str(v)):
+                    fail_ids.append(str(f.get("fact_id") or "fact"))
+        return _result_from_failures(chk, col, "uuid", fail_ids, "valid UUID v4")
     for r in rows:
         if col == "metadata.correlation_id":
             v = (r.get("metadata") or {}).get("correlation_id")
-        elif "doc_id" in col:
+        elif "doc_id" in col and "fact" not in col:
             v = r.get("doc_id")
         else:
             v = r.get("doc_id") or r.get("event_id")
@@ -142,6 +161,27 @@ def _check_uuid(rows: list[dict], chk: dict, col: str) -> dict[str, Any]:
             rid = str(r.get("event_id") or r.get("doc_id") or "row")
             fail_ids.append(rid)
     return _result_from_failures(chk, col, "uuid", fail_ids, "valid UUID v4")
+
+
+def _check_token_count(rows: list[dict], chk: dict) -> dict[str, Any]:
+    """token_count.input and token_count.output must be present and positive (pipeline cost integrity)."""
+    fail_ids: list[str] = []
+    for r in rows:
+        tc = r.get("token_count") or {}
+        try:
+            inp = int(tc.get("input", 0))
+            out = int(tc.get("output", 0))
+        except (TypeError, ValueError):
+            inp, out = 0, 0
+        if inp < 1 or out < 1:
+            fail_ids.append(str(r.get("doc_id", "")))
+    return _result_from_failures(
+        chk,
+        "token_count.input|output",
+        "token_count_valid",
+        fail_ids,
+        "input>=1 and output>=1",
+    )
 
 
 def _check_pattern(rows: list[dict], chk: dict, col: str) -> dict[str, Any]:

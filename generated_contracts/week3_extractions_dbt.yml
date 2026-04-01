@@ -1,17 +1,67 @@
 version: 2
 models:
-- name: extractions
+- name: stg_week3_extractions
+  description: Document grain from outputs/week3/extractions.jsonl. Maps to contract
+    schema.doc_id, source_hash, token_count, processing_time_ms.
+  meta:
+    contract_id: week3-document-refinery-extractions
   columns:
   - name: doc_id
+    description: "Primary key UUIDv4 \u2014 machine_checks week3.doc_id.uuid"
     tests:
     - not_null
     - unique
   - name: source_hash
+    description: "SHA-256 hex \u2014 week3.source_hash.sha256"
     tests:
     - not_null
-  - name: extracted_facts
+  - name: processing_time_ms
+    description: "Must be positive \u2014 week3.processing_time_ms.positive"
     tests:
+    - not_null
+  - name: extraction_model
+    description: "Must match ^(claude|gpt)- \u2014 week3.extraction_model.pattern"
+    tests:
+    - not_null
+- name: stg_week3_extraction_facts
+  description: "Exploded extracted_facts[]; confidence 0..1 and fact_id UUID \u2014\
+    \ range + uuid checks."
+  meta:
+    contract_id: week3-document-refinery-extractions
+  columns:
+  - name: doc_id
+    tests:
+    - not_null
+    - relationships:
+        to: ref('stg_week3_extractions')
+        field: doc_id
+  - name: fact_id
+    description: week3.extracted_facts.fact_id.uuid
+    tests:
+    - not_null
+    - unique
+  - name: confidence
+    description: "Probability scale 0.0-1.0 \u2014 week3.extracted_facts.confidence.range"
+    tests:
+    - not_null
+- name: stg_week3_entities
+  description: "entities[] grain \u2014 enum type constraint."
+  meta:
+    contract_id: week3-document-refinery-extractions
+  columns:
+  - name: doc_id
+    tests:
+    - not_null
+  - name: entity_type
+    description: week3.entities.type.enum
+    tests:
+    - not_null
     - accepted_values:
         values:
-        - non_empty
-        quote: false
+        - PERSON
+        - ORG
+        - LOCATION
+        - DATE
+        - AMOUNT
+        - OTHER
+        quote: true

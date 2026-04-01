@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """
 ContractGenerator: profile JSONL outputs, inject lineage, emit Bitol-style YAML + dbt + snapshots.
+
+Inference pipeline: load JSONL → flatten nested arrays to a pandas DataFrame → numeric profiles
+(min/max/mean/quantiles/std) per measure column → optional ydata-profiling flag → lineage
+downstream consumers from Week 4 snapshot → emit machine-checkable `enforcer.machine_checks`
+aligned to schema + quality sections. Re-run on any new `outputs/` file; outputs are
+deterministic given the same inputs (no hard-coded one-off YAML edits required).
 """
 from __future__ import annotations
 
@@ -122,10 +128,22 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
     samples = fc.dropna().head(5).tolist() if not fc.empty else []
 
     contract_id = "week3-document-refinery-extractions"
+    # String column samples (dominant values) for reviewer trust
+    model_counts = (
+        flat["extraction_model"].value_counts().head(3).to_dict()
+        if "extraction_model" in flat.columns and not flat.empty
+        else {}
+    )
     machine_checks = [
         {
             "id": "week3.doc_id.uuid",
             "column_name": "doc_id",
+            "check_type": "uuid",
+            "severity": "CRITICAL",
+        },
+        {
+            "id": "week3.extracted_facts.fact_id.uuid",
+            "column_name": "extracted_facts[*].fact_id",
             "check_type": "uuid",
             "severity": "CRITICAL",
         },
@@ -174,6 +192,12 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             "severity": "MEDIUM",
         },
         {
+            "id": "week3.token_count.positive_inputs",
+            "column_name": "token_count.input|output",
+            "check_type": "token_count_valid",
+            "severity": "HIGH",
+        },
+        {
             "id": "week3.entity_refs.valid",
             "column_name": "extracted_facts[*].entity_refs",
             "check_type": "entity_refs_in_entities",
@@ -204,6 +228,21 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             "usage": "Internal inter-system data contract.",
             "limitations": "confidence must remain in 0.0–1.0 float range.",
         },
+        "failure_modes": {
+            "structural": [
+                "Missing doc_id or duplicate doc_id breaks downstream joins.",
+                "source_hash not 64-char hex breaks content-addressed caching.",
+                "extracted_facts empty array violates minItems contract.",
+            ],
+            "semantic": [
+                "Confidence rescaled to 0–100 passes type=number but breaks consumers expecting probability.",
+                "entity_refs pointing outside entities[] causes silent graph errors.",
+            ],
+            "operational": [
+                "token_count input/output zero or missing breaks cost attribution.",
+                "processing_time_ms <= 0 indicates invalid pipeline timing.",
+            ],
+        },
         "schema": {
             "doc_id": {
                 "type": "string",
@@ -211,6 +250,11 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
                 "required": True,
                 "unique": True,
                 "description": "Primary key UUIDv4.",
+            },
+            "source_path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Document URI or path; required for audit trail.",
             },
             "source_hash": {
                 "type": "string",
@@ -221,12 +265,27 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
                 "type": "array",
                 "minItems": 1,
                 "items": {
+                    "fact_id": {"type": "string", "format": "uuid", "required": True},
                     "confidence": {
                         "type": "number",
                         "minimum": 0.0,
                         "maximum": 1.0,
                         "required": True,
-                    }
+                    },
+                    "entity_refs": {"type": "array", "description": "Must be subset of entities[].entity_id"},
+                },
+            },
+            "entities": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["entity_id", "type"],
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "enum": ["PERSON", "ORG", "LOCATION", "DATE", "AMOUNT", "OTHER"],
+                        }
+                    },
                 },
             },
             "extraction_model": {
@@ -234,6 +293,15 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
                 "pattern": "^(claude|gpt)-",
                 "required": True,
             },
+            "token_count": {
+                "type": "object",
+                "required": ["input", "output"],
+                "properties": {
+                    "input": {"type": "integer", "minimum": 1},
+                    "output": {"type": "integer", "minimum": 1},
+                },
+            },
+            "processing_time_ms": {"type": "integer", "minimum": 1},
         },
         "quality": {
             "type": "SodaChecks",
@@ -241,8 +309,9 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
                 "checks for extractions": [
                     "missing_count(doc_id) = 0",
                     "duplicate_count(doc_id) = 0",
-                    "min(confidence_mean) >= 0.0",
-                    "max(confidence_mean) <= 1.0",
+                    "min(confidence) >= 0.0",
+                    "max(confidence) <= 1.0",
+                    "invalid_count(entity_type NOT IN ('PERSON','ORG','LOCATION','DATE','AMOUNT','OTHER')) = 0",
                     "row_count >= 1",
                 ]
             },
@@ -252,6 +321,9 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             "numeric": {"extracted_facts.confidence": nprof},
             "ydata_profiling": _HAS_YDATA,
             "sample_confidence_values": [float(x) for x in samples],
+            "extraction_model_distribution": model_counts,
+            "row_count": len(rows),
+            "fact_row_count": len(flat),
         },
         "llm_annotations": {
             "extracted_facts.confidence": _llm_annotations_stub("extracted_facts.confidence", samples),
@@ -280,6 +352,8 @@ def _flatten_events(rows: list[dict]) -> pd.DataFrame:
 
 def build_week5_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
     rows = load_jsonl(source)
+    ev_df = _flatten_events(rows)
+    seq_prof = _numeric_profile(ev_df["sequence_number"]) if not ev_df.empty else {}
     contract_id = "week5-event-sourcing-events"
     machine_checks = [
         {
@@ -354,49 +428,215 @@ def build_week5_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
         },
         "servers": {"local": {"type": "local", "path": "outputs/week5/events.jsonl", "format": "jsonl"}},
         "terms": {"usage": "Internal platform events.", "limitations": "Monotonic sequence per aggregate."},
+        "failure_modes": {
+            "ordering": [
+                "recorded_at < occurred_at violates causality and breaks replay.",
+                "sequence_number gaps/duplicates per aggregate_id corrupt event sourcing.",
+            ],
+            "payload": [
+                "payload not matching registered JSON Schema for event_type breaks consumers.",
+                "Unregistered event_type bypasses payload validation.",
+            ],
+            "metadata": [
+                "Missing correlation_id prevents distributed trace stitching.",
+            ],
+        },
         "schema": {
             "event_id": {"type": "string", "format": "uuid", "required": True},
-            "event_type": {"type": "string", "required": True},
+            "event_type": {
+                "type": "string",
+                "pattern": "^[A-Z][a-zA-Z0-9]*$",
+                "description": "PascalCase; must exist in event schema registry.",
+            },
+            "aggregate_id": {"type": "string", "format": "uuid", "required": True},
+            "aggregate_type": {"type": "string", "required": True},
             "sequence_number": {"type": "integer", "minimum": 1, "required": True},
+            "payload": {"type": "object", "description": "Validated per event_type JSON Schema."},
+            "metadata": {
+                "type": "object",
+                "required": ["correlation_id", "source_service"],
+                "properties": {
+                    "correlation_id": {"type": "string", "format": "uuid"},
+                    "causation_id": {"type": ["string", "null"], "format": "uuid"},
+                    "source_service": {"type": "string"},
+                },
+            },
+            "schema_version": {"type": "string", "pattern": r"^\d+\.\d+(\.\d+)?$"},
+            "occurred_at": {"type": "string", "format": "date-time"},
+            "recorded_at": {"type": "string", "format": "date-time"},
+        },
+        "quality": {
+            "type": "SodaChecks",
+            "specification": {
+                "checks for events": [
+                    "duplicate_count(event_id) = 0",
+                    "missing_count(aggregate_id) = 0",
+                    "invalid_count(recorded_at < occurred_at) = 0",
+                    "schema_version is not null",
+                ]
+            },
         },
         "lineage": {"upstream": [], "downstream": downstream},
-        "profiling": {"row_count": len(rows)},
+        "profiling": {
+            "row_count": len(rows),
+            "numeric": {"sequence_number": seq_prof},
+            "event_type_distribution": ev_df["event_type"].value_counts().to_dict()
+            if not ev_df.empty and "event_type" in ev_df.columns
+            else {},
+        },
         "enforcer": {"contract_id": contract_id, "machine_checks": machine_checks},
     }
 
 
 def write_dbt_week3(out_dir: Path) -> None:
+    """dbt schema.yml aligned to week3-document-refinery-extractions (document + fact grain)."""
     dbt = {
         "version": 2,
         "models": [
             {
-                "name": "extractions",
+                "name": "stg_week3_extractions",
+                "description": "Document grain from outputs/week3/extractions.jsonl. Maps to contract schema.doc_id, source_hash, token_count, processing_time_ms.",
+                "meta": {"contract_id": "week3-document-refinery-extractions"},
                 "columns": [
-                    {"name": "doc_id", "tests": ["not_null", "unique"]},
-                    {"name": "source_hash", "tests": ["not_null"]},
                     {
-                        "name": "extracted_facts",
+                        "name": "doc_id",
+                        "description": "Primary key UUIDv4 — machine_checks week3.doc_id.uuid",
+                        "tests": ["not_null", "unique"],
+                    },
+                    {
+                        "name": "source_hash",
+                        "description": "SHA-256 hex — week3.source_hash.sha256",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "processing_time_ms",
+                        "description": "Must be positive — week3.processing_time_ms.positive",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "extraction_model",
+                        "description": "Must match ^(claude|gpt)- — week3.extraction_model.pattern",
+                        "tests": ["not_null"],
+                    },
+                ],
+            },
+            {
+                "name": "stg_week3_extraction_facts",
+                "description": "Exploded extracted_facts[]; confidence 0..1 and fact_id UUID — range + uuid checks.",
+                "meta": {"contract_id": "week3-document-refinery-extractions"},
+                "columns": [
+                    {
+                        "name": "doc_id",
                         "tests": [
-                            {"accepted_values": {"values": ["non_empty"], "quote": False}}
+                            "not_null",
+                            {
+                                "relationships": {
+                                    "to": "ref('stg_week3_extractions')",
+                                    "field": "doc_id",
+                                }
+                            },
+                        ],
+                    },
+                    {
+                        "name": "fact_id",
+                        "description": "week3.extracted_facts.fact_id.uuid",
+                        "tests": ["not_null", "unique"],
+                    },
+                    {
+                        "name": "confidence",
+                        "description": "Probability scale 0.0-1.0 — week3.extracted_facts.confidence.range",
+                        "tests": ["not_null"],
+                    },
+                ],
+            },
+            {
+                "name": "stg_week3_entities",
+                "description": "entities[] grain — enum type constraint.",
+                "meta": {"contract_id": "week3-document-refinery-extractions"},
+                "columns": [
+                    {
+                        "name": "doc_id",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "entity_type",
+                        "description": "week3.entities.type.enum",
+                        "tests": [
+                            "not_null",
+                            {
+                                "accepted_values": {
+                                    "values": ["PERSON", "ORG", "LOCATION", "DATE", "AMOUNT", "OTHER"],
+                                    "quote": True,
+                                }
+                            },
                         ],
                     },
                 ],
-            }
+            },
         ],
     }
     (out_dir / "week3_extractions_dbt.yml").write_text(yaml.safe_dump(dbt, sort_keys=False), encoding="utf-8")
 
 
 def write_dbt_week5(out_dir: Path) -> None:
+    """dbt schema.yml aligned to week5-event-sourcing-events."""
     dbt = {
         "version": 2,
         "models": [
             {
-                "name": "events",
+                "name": "stg_week5_events",
+                "description": "Event log grain; monotonic sequence per aggregate, JSON Schema payload, temporal ordering.",
+                "meta": {"contract_id": "week5-event-sourcing-events"},
                 "columns": [
-                    {"name": "event_id", "tests": ["not_null", "unique"]},
-                    {"name": "aggregate_id", "tests": ["not_null"]},
-                    {"name": "sequence_number", "tests": ["not_null"]},
+                    {
+                        "name": "event_id",
+                        "description": "week5 uniqueness",
+                        "tests": ["not_null", "unique"],
+                    },
+                    {
+                        "name": "aggregate_id",
+                        "description": "Partition for sequence_number — week5.sequence.monotonic",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "sequence_number",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "event_type",
+                        "description": "PascalCase registered type — week5.event_type.pascalcase",
+                        "tests": [
+                            "not_null",
+                            {
+                                "accepted_values": {
+                                    "values": ["DocumentProcessed"],
+                                    "quote": True,
+                                }
+                            },
+                        ],
+                    },
+                    {
+                        "name": "aggregate_type",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "occurred_at",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "recorded_at",
+                        "description": "Must be >= occurred_at (assert in singular test) — week5.recorded_after_occurred",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "correlation_id",
+                        "description": "metadata.correlation_id — week5.metadata.correlation.uuid",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": "schema_version",
+                        "tests": ["not_null"],
+                    },
                 ],
             }
         ],
@@ -416,16 +656,22 @@ def write_snapshot(contract_id: str, inferred_schema: dict[str, Any]) -> Path:
 def infer_schema_summary_week3(rows: list[dict]) -> dict[str, Any]:
     return {
         "doc_id": "uuid",
+        "source_path": "string",
         "extracted_facts": [{"confidence": "float", "fact_id": "uuid"}],
+        "entities": [{"entity_id": "uuid", "type": "enum"}],
         "extraction_model": "string",
+        "token_count": {"input": "int", "output": "int"},
     }
 
 
 def infer_schema_summary_week5(rows: list[dict]) -> dict[str, Any]:
     return {
-        "event_type": "string",
+        "event_type": "PascalCase string",
+        "aggregate_id": "uuid",
         "sequence_number": "int",
         "payload": "object",
+        "metadata.correlation_id": "uuid",
+        "schema_version": "semver string",
     }
 
 

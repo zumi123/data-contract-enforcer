@@ -1,14 +1,45 @@
 version: 2
 models:
-- name: events
+- name: stg_week5_events
+  description: Event log grain; monotonic sequence per aggregate, JSON Schema payload,
+    temporal ordering.
+  meta:
+    contract_id: week5-event-sourcing-events
   columns:
   - name: event_id
+    description: week5 uniqueness
     tests:
     - not_null
     - unique
   - name: aggregate_id
+    description: "Partition for sequence_number \u2014 week5.sequence.monotonic"
     tests:
     - not_null
   - name: sequence_number
+    tests:
+    - not_null
+  - name: event_type
+    description: "PascalCase registered type \u2014 week5.event_type.pascalcase"
+    tests:
+    - not_null
+    - accepted_values:
+        values:
+        - DocumentProcessed
+        quote: true
+  - name: aggregate_type
+    tests:
+    - not_null
+  - name: occurred_at
+    tests:
+    - not_null
+  - name: recorded_at
+    description: "Must be >= occurred_at (assert in singular test) \u2014 week5.recorded_after_occurred"
+    tests:
+    - not_null
+  - name: correlation_id
+    description: "metadata.correlation_id \u2014 week5.metadata.correlation.uuid"
+    tests:
+    - not_null
+  - name: schema_version
     tests:
     - not_null

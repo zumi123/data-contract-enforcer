@@ -14,6 +14,15 @@ servers:
 terms:
   usage: Internal platform events.
   limitations: Monotonic sequence per aggregate.
+failure_modes:
+  ordering:
+  - recorded_at < occurred_at violates causality and breaks replay.
+  - sequence_number gaps/duplicates per aggregate_id corrupt event sourcing.
+  payload:
+  - payload not matching registered JSON Schema for event_type breaks consumers.
+  - Unregistered event_type bypasses payload validation.
+  metadata:
+  - Missing correlation_id prevents distributed trace stitching.
 schema:
   event_id:
     type: string
@@ -21,11 +30,55 @@ schema:
     required: true
   event_type:
     type: string
+    pattern: ^[A-Z][a-zA-Z0-9]*$
+    description: PascalCase; must exist in event schema registry.
+  aggregate_id:
+    type: string
+    format: uuid
+    required: true
+  aggregate_type:
+    type: string
     required: true
   sequence_number:
     type: integer
     minimum: 1
     required: true
+  payload:
+    type: object
+    description: Validated per event_type JSON Schema.
+  metadata:
+    type: object
+    required:
+    - correlation_id
+    - source_service
+    properties:
+      correlation_id:
+        type: string
+        format: uuid
+      causation_id:
+        type:
+        - string
+        - 'null'
+        format: uuid
+      source_service:
+        type: string
+  schema_version:
+    type: string
+    pattern: ^\d+\.\d+(\.\d+)?$
+  occurred_at:
+    type: string
+    format: date-time
+  recorded_at:
+    type: string
+    format: date-time
+quality:
+  type: SodaChecks
+  specification:
+    checks for events:
+    - duplicate_count(event_id) = 0
+    - missing_count(aggregate_id) = 0
+    - invalid_count(recorded_at < occurred_at) = 0
+    - schema_version is not null
 lineage:
   upstream: []
   downstream:
@@ -40,6 +93,20 @@ lineage:
     - schema_version
 profiling:
   row_count: 55
+  numeric:
+    sequence_number:
+      count: 55
+      min: 1.0
+      max: 11.0
+      mean: 6.0
+      std: 3.191423692521127
+      p25: 3.0
+      p50: 6.0
+      p75: 9.0
+      p95: 11.0
+      p99: 11.0
+  event_type_distribution:
+    DocumentProcessed: 55
 enforcer:
   contract_id: week5-event-sourcing-events
   machine_checks:

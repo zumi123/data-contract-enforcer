@@ -1,10 +1,10 @@
 {
-  "report_id": "3034e067-c419-4103-bac4-4e7fb2013e62",
+  "report_id": "0a67c02d-d529-4f85-916d-2fbb3a8921f3",
   "contract_id": "week3-document-refinery-extractions",
   "snapshot_id": "b4172ba87d74dc8146436aaebc4b98a89d4125c89ba13ab99f80532f732476e3",
-  "run_timestamp": "2026-03-30T18:44:10Z",
-  "total_checks": 9,
-  "passed": 8,
+  "run_timestamp": "2026-04-01T23:33:06Z",
+  "total_checks": 11,
+  "passed": 10,
   "failed": 1,
   "warned": 0,
   "errored": 0,
@@ -19,7 +19,21 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.doc_id.uuid"
+    },
+    {
+      "check_id": "week3.extracted_facts.fact_id.uuid",
+      "column_name": "extracted_facts[*].fact_id",
+      "check_type": "uuid",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "valid UUID v4",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": "",
+      "contract_clause_ref": "week3.extracted_facts.fact_id.uuid"
     },
     {
       "check_id": "week3.source_hash.sha256",
@@ -31,7 +45,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.source_hash.sha256"
     },
     {
       "check_id": "week3.extracted_facts.non_empty",
@@ -43,7 +58,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.extracted_facts.non_empty"
     },
     {
       "check_id": "week3.extracted_facts.confidence.range",
@@ -61,7 +77,8 @@
         "0685440c-ab72-487b-90df-8d83ca41a52f",
         "767541bf-3884-466c-9f51-0fcd8ab0fa96"
       ],
-      "message": "confidence is in 0\u2013100 range, not 0.0\u20131.0. Breaking change detected."
+      "message": "confidence is in 0\u2013100 range, not 0.0\u20131.0. Breaking change detected.",
+      "contract_clause_ref": "week3.extracted_facts.confidence.range"
     },
     {
       "check_id": "week3.entities.type.enum",
@@ -69,11 +86,12 @@
       "check_type": "enum",
       "status": "PASS",
       "actual_value": "ok",
-      "expected": "{'OTHER', 'ORG', 'DATE', 'LOCATION', 'PERSON', 'AMOUNT'}",
+      "expected": "{'PERSON', 'ORG', 'DATE', 'LOCATION', 'OTHER', 'AMOUNT'}",
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.entities.type.enum"
     },
     {
       "check_id": "week3.processing_time_ms.positive",
@@ -85,7 +103,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.processing_time_ms.positive"
     },
     {
       "check_id": "week3.extraction_model.pattern",
@@ -97,7 +116,21 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.extraction_model.pattern"
+    },
+    {
+      "check_id": "week3.token_count.positive_inputs",
+      "column_name": "token_count.input|output",
+      "check_type": "token_count_valid",
+      "status": "PASS",
+      "actual_value": "ok",
+      "expected": "input>=1 and output>=1",
+      "severity": "LOW",
+      "records_failing": 0,
+      "sample_failing": [],
+      "message": "",
+      "contract_clause_ref": "week3.token_count.positive_inputs"
     },
     {
       "check_id": "week3.entity_refs.valid",
@@ -109,19 +142,21 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week3.entity_refs.valid"
     },
     {
       "check_id": "week3.fact_confidence.drift",
       "column_name": "extracted_facts[*].confidence",
       "check_type": "statistical_drift",
       "status": "PASS",
-      "actual_value": "mean=5.8000 (baseline established)",
-      "expected": "baseline",
+      "actual_value": "mean=5.8000, dev=0.00 stddev",
+      "expected": "within 2-3 stddev of baseline mean=5.8000",
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": "Established statistical baseline for drift detection."
+      "message": "Stable vs baseline.",
+      "contract_clause_ref": "week3.fact_confidence.drift"
     }
   ]
 }

@@ -1,0 +1,7 @@
+inferred:
+  event_type: PascalCase string
+  aggregate_id: uuid
+  sequence_number: int
+  payload: object
+  metadata.correlation_id: uuid
+  schema_version: semver string

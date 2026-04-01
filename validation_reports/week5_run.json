@@ -1,8 +1,8 @@
 {
-  "report_id": "1a6cac5d-de3d-48d3-94fc-978a31f09b88",
+  "report_id": "26cde8f1-be0e-4386-a628-98045de3352e",
   "contract_id": "week5-event-sourcing-events",
   "snapshot_id": "d12195503647d6875eb33da8bbdc680c04970e690030c22c98a21c5b1b363596",
-  "run_timestamp": "2026-03-30T18:46:16Z",
+  "run_timestamp": "2026-04-01T23:33:06Z",
   "total_checks": 8,
   "passed": 8,
   "failed": 0,
@@ -19,7 +19,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.recorded_after_occurred"
     },
     {
       "check_id": "week5.sequence.monotonic",
@@ -31,7 +32,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.sequence.monotonic"
     },
     {
       "check_id": "week5.event_type.pascalcase",
@@ -43,7 +45,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.event_type.pascalcase"
     },
     {
       "check_id": "week5.payload.json_schema",
@@ -55,7 +58,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.payload.json_schema"
     },
     {
       "check_id": "week5.metadata.correlation.uuid",
@@ -67,7 +71,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.metadata.correlation.uuid"
     },
     {
       "check_id": "week5.aggregate_type.pascalcase",
@@ -79,7 +84,8 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.aggregate_type.pascalcase"
     },
     {
       "check_id": "week5.schema_version.semver",
@@ -91,19 +97,21 @@
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": ""
+      "message": "",
+      "contract_clause_ref": "week5.schema_version.semver"
     },
     {
       "check_id": "week5.event_numeric.drift",
       "column_name": "sequence_number",
       "check_type": "statistical_drift",
       "status": "PASS",
-      "actual_value": "mean=6.0000 (baseline established)",
-      "expected": "baseline",
+      "actual_value": "mean=6.0000, dev=0.00 stddev",
+      "expected": "within 2-3 stddev of baseline mean=6.0000",
       "severity": "LOW",
       "records_failing": 0,
       "sample_failing": [],
-      "message": "Established statistical baseline for drift detection."
+      "message": "Stable vs baseline.",
+      "contract_clause_ref": "week5.event_numeric.drift"
     }
   ]
 }
