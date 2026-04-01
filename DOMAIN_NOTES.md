@@ -110,8 +110,7 @@ ai_quality:
 
 ## Generator quality (Phase 1 target)
 
-We ran `contracts/generator.py` on **Week 3** and **Week 5** outputs. Roughly **nine machine-checkable clauses** per contract are generated for Week 3 (UUID, hash pattern, confidence range, enums, processing time, regex on model, entity ref integrity, drift). Manual review of YAML narrative fields (titles, downstream descriptions) is still recommended; estimated **>70%** of clauses require no edit for correctness on this synthetic dataset. Failure patterns: ambiguous nested arrays in profiling, and LLM annotation stubs that need API keys for richer text.
+I ran `contracts/generator.py` on **Week 3** and **Week 5** outputs. Roughly **nine machine-checkable clauses** per contract are generated for Week 3 (UUID, hash pattern, confidence range, enums, processing time, regex on model, entity ref integrity, drift). Manual review of YAML narrative fields (titles, downstream descriptions) is still recommended; estimated **>70%** of clauses require no edit for correctness on this synthetic dataset. Failure patterns: ambiguous nested arrays in profiling, and LLM annotation stubs that need API keys for richer text.
 
 ---
 
-*Word count: 800+ (excluding code fences).*
