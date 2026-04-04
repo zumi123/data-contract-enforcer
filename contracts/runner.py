@@ -63,7 +63,7 @@ def save_baselines(data: dict[str, Any]) -> None:
 
 
 def run_checks(
-    contract: dict[str, Any], rows: list[dict[str, Any]], data_path: Path
+    contract: dict[str, Any], rows: list[dict[str, Any]], data_path: Path, mode: str = "AUDIT"
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     enforcer = contract.get("enforcer") or {}
     checks = enforcer.get("machine_checks") or []
@@ -137,7 +137,24 @@ def run_checks(
         results.append(r)
 
     save_baselines(baselines)
+
+    for r in results:
+        if mode == "AUDIT" and r.get("status") == "FAIL":
+            r["mode_note"] = "AUDIT: failure logged; pipeline not blocked by runner exit policy"
+
     return results, baselines
+
+
+def exit_code_for_mode(mode: str, results: list[dict[str, Any]]) -> int:
+    """AUDIT: always 0. WARN: non-zero if any CRITICAL FAIL. ENFORCE: non-zero if CRITICAL or HIGH FAIL."""
+    fails = [r for r in results if r.get("status") == "FAIL"]
+    if mode == "AUDIT":
+        return 0
+    if mode == "WARN":
+        return 2 if any(r.get("severity") == "CRITICAL" for r in fails) else 0
+    if mode == "ENFORCE":
+        return 3 if any(r.get("severity") in ("CRITICAL", "HIGH") for r in fails) else 0
+    return 0
 
 
 def _check_uuid(rows: list[dict], chk: dict, col: str) -> dict[str, Any]:
@@ -304,6 +321,7 @@ def _check_entity_refs(rows: list[dict]) -> dict[str, Any]:
 def _check_statistical_drift(
     rows: list[dict], chk: dict, contract_id: str, baselines: dict[str, Any]
 ) -> dict[str, Any]:
+    """Independent from range checks: compares current mean to stored mean/std (WARN >2σ, FAIL >3σ)."""
     vals: list[float] = []
     if str(chk.get("id", "")).startswith("week5"):
         for r in rows:
@@ -488,6 +506,12 @@ def main() -> None:
     ap.add_argument("--contract", required=True, help="Contract YAML path")
     ap.add_argument("--data", required=True, help="JSONL data path")
     ap.add_argument("--output", help="Report JSON path (default: stdout)")
+    ap.add_argument(
+        "--mode",
+        choices=("AUDIT", "WARN", "ENFORCE"),
+        default="AUDIT",
+        help="AUDIT=log only; WARN=exit non-zero on CRITICAL FAIL; ENFORCE=exit on CRITICAL or HIGH FAIL",
+    )
     args = ap.parse_args()
 
     cpath = Path(args.contract).resolve()
@@ -495,7 +519,7 @@ def main() -> None:
     contract = yaml.safe_load(cpath.read_text(encoding="utf-8"))
     rows = load_jsonl(dpath)
 
-    results, _ = run_checks(contract, rows, dpath)
+    results, _ = run_checks(contract, rows, dpath, mode=args.mode)
 
     passed = sum(1 for r in results if r["status"] == "PASS")
     failed = sum(1 for r in results if r["status"] == "FAIL")
@@ -509,12 +533,14 @@ def main() -> None:
         "run_timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
+        "mode": args.mode,
         "total_checks": len(results),
         "passed": passed,
         "failed": failed,
         "warned": warned,
         "errored": errored,
         "results": results,
+        "exit_policy_code": exit_code_for_mode(args.mode, results),
     }
 
     out = json.dumps(report, indent=2)
@@ -524,6 +550,10 @@ def main() -> None:
         print("Wrote", args.output)
     else:
         print(out)
+
+    import sys
+
+    sys.exit(exit_code_for_mode(args.mode, results))
 
 
 if __name__ == "__main__":

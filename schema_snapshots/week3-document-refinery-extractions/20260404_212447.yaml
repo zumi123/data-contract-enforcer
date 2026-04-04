@@ -1,0 +1,37 @@
+inferred:
+  doc_id: uuid
+  source_path: string
+  extracted_facts:
+  - confidence: float
+    fact_id: uuid
+  entities:
+  - entity_id: uuid
+    type: enum
+  extraction_model: string
+  token_count:
+    input: int
+    output: int
+profiling:
+  numeric:
+    extracted_facts.confidence:
+      count: 55
+      min: 0.85
+      max: 59.3
+      mean: 5.8
+      std: 15.820974708934362
+      p25: 0.85
+      p50: 0.85
+      p75: 0.85
+      p95: 53.89999999999999
+      p99: 58.22
+  ydata_profiling: true
+  sample_confidence_values:
+  - 0.85
+  - 0.85
+  - 0.85
+  - 0.85
+  - 0.85
+  extraction_model_distribution:
+    claude-3-5-sonnet-20241022: 55
+  row_count: 55
+  fact_row_count: 55

@@ -1,0 +1,29 @@
+%% Week 7 challenge — canonical inter-system map
+%% Paste into https://mermaid.live or GitHub/GitLab Markdown
+
+flowchart TB
+    subgraph five["Weeks 1–5 — producer systems"]
+        direction TB
+        W1["W1 Intent–Code<br/>intent_record.jsonl"]
+        W2["W2 Digital Courtroom<br/>verdicts.jsonl"]
+        W3["W3 Document Refinery<br/>extractions.jsonl"]
+        W4["W4 Cartographer<br/>lineage_snapshots.jsonl"]
+        W5["W5 Event Sourcing<br/>events.jsonl"]
+    end
+
+    LS["LangSmith<br/>runs.jsonl"]
+
+    subgraph w7["Week 7 — Data Contract Enforcer"]
+        E["Generator · Runner · Schema analyzer<br/>Attributor · AI extensions · Report"]
+    end
+
+    W1 -->|"code_refs[].file used as target_ref"| W2
+    W3 -->|"doc_id / facts → nodes & edges"| W4
+
+    W4 -->|"lineage_snapshot — REQUIRED for ViolationAttributor"| E
+    W5 -->|"event_record + payload schema"| E
+    W2 -->|"verdict_record / LLM JSON"| E
+    W3 -->|"fact text / prompts"| E
+    LS -->|"trace_record"| E
+
+    W3 -.->|"logical link only: payload may reference doc_id"| W5

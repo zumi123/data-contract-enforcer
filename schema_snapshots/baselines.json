@@ -2,7 +2,9 @@
   "week3-document-refinery-extractions:week3.fact_confidence.drift": {
     "mean": 5.8,
     "std": 15.820974708934362,
-    "n": 55
+    "n": 55,
+    "source": "contract_generator",
+    "updated_at": "2026-04-04T21:24:47Z"
   },
   "week5-event-sourcing-events:week5.event_numeric.drift": {
     "mean": 6.0,

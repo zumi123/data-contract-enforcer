@@ -1,0 +1,130 @@
+% Interim report — Week 7 Data Contract Enforcer (Thursday submission companion)
+% Compile: pdflatex interim_report.tex (twice if references)
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{caption}
+\usepackage{parskip}
+
+\title{Interim Report: Data Contract Enforcer\\\large Data Flow, Contract Coverage, Validation Evidence, and Reflection}
+\author{Trainee submission}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This interim report documents the platform data-flow architecture with schema-annotated interfaces, a contract coverage assessment, evidence from the first validation runs on local JSONL outputs, and a reflection on what formalizing contracts revealed about prior assumptions.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Data Flow Diagram Accuracy and Schema Annotation}
+\label{sec:diagram}
+
+Figure~\ref{fig:dataflow} shows five systems plus the Week~7 enforcer hub. \textbf{Important:} Week~5 does \emph{not} consume Week~4 lineage as its primary input; \texttt{event\_record} is produced by the event-sourcing platform. Lineage feeds \textbf{Week~7 attribution}, not Week~5. A machine-rendered Mermaid version lives in \texttt{reports/dataflow\_architecture.mmd}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={rectangle, draw, rounded corners, minimum width=2.35cm, minimum height=0.95cm, align=center},
+  hub/.style={rectangle, draw, thick, rounded corners, minimum width=3.6cm, minimum height=1.5cm, align=center},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  arrd/.style={-{Stealth[length=2.2mm]}, thick, dashed},
+  lbl/.style={font=\scriptsize, inner sep=1pt, fill=white}
+]
+  \node[box] (w1) {W1\\Intent};
+  \node[box, right=1.35cm of w1] (w2) {W2\\Courtroom};
+  \node[box, below=1.5cm of w1] (w3) {W3\\Refinery};
+  \node[box, right=1.35cm of w3] (w4) {W4\\Cartographer};
+  \node[box, below=1.5cm of w3] (w5) {W5\\Events};
+  \node[hub, right=2.2cm of w4] (w7) {Week 7\\Data Contract Enforcer};
+  \node[box, dashed, above=0.9cm of w7] (ls) {LangSmith};
+
+  \draw[arr] (w1) -- node[lbl, above] {\texttt{code\_refs}$\rightarrow$\texttt{target\_ref}} (w2);
+  \draw[arr] (w3) -- node[lbl, above] {\texttt{extraction}} (w4);
+  \draw[arr] (w4.east) -- node[lbl, above] {\texttt{lineage}} (w7.west);
+  \draw[arr] (w5.east) -- ++(0.6,0) |- node[lbl, near start, right] {\texttt{events}} (w7.south west);
+  \draw[arr] (w2.east) -- ++(1.2,0) |- node[lbl, pos=0.25, right] {\texttt{verdicts}} (w7.west);
+  \draw[arrd] (w3.east) -- ++(0.35,0) |- node[lbl, pos=0.12, right] {\texttt{facts}/embed} (w7.west);
+  \draw[arrd] (ls) -- node[lbl, right] {\texttt{traces}} (w7.north);
+  \draw[arrd] (w3) -- node[lbl, left, pos=0.5] {\emph{optional}} (w5);
+\end{tikzpicture}
+\caption{Corrected architecture: W3$\rightarrow$W4 (extractions$\rightarrow$lineage); W4 and W5 both feed Week~7 (lineage for attribution; events for payload contracts). W1$\rightarrow$W2 via \texttt{code\_refs}/\texttt{target\_ref}. LangSmith traces feed AI extensions. Dashed W3$\rightarrow$W5: logical reference only (\emph{e.g.}\ \texttt{doc\_id} in payload), not a primary producer pipe.}
+\label{fig:dataflow}
+\end{figure}
+
+\paragraph{Boundary behavior.}
+\texttt{intent\_record} carries \texttt{code\_refs} with confidence in $[0,1]$; \texttt{verdict\_record} uses \texttt{target\_ref} that may reference those file paths. \texttt{extraction\_record} supplies \texttt{doc\_id}, \texttt{extracted\_facts}, and \texttt{entities}; the Cartographer projects them into \texttt{lineage\_snapshot}. \texttt{event\_record} is versioned and ordered per aggregate independently of lineage. Week~7 consumes lineage for blast radius and git-style attribution, events for schema validation, verdicts and traces for AI contract extensions.
+
+% ---------------------------------------------------------------------------
+\section{Contract Coverage Table Completeness and Rationale}
+\label{sec:coverage}
+
+Table~\ref{tab:coverage} lists every meaningful interface from the architecture above. Status reflects generated YAML under \texttt{generated\_contracts/} and runnable checks in \texttt{contracts/runner.py}.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}p{4.2cm}p{3.8cm}cp{5.2cm}@{}}
+\toprule
+\textbf{Interface (producer $\rightarrow$ consumer)} & \textbf{Schema / artifact} & \textbf{Contract?} & \textbf{Rationale if Partial / No} \\
+\midrule
+W1 $\rightarrow$ W2 & \texttt{intent\_record} $\rightarrow$ \texttt{verdict\_record} (\texttt{target\_ref}) & Partial & Contract generated as stub; full rubric checks for \texttt{rubric\_id} SHA match and weighted \texttt{overall\_score} not yet wired to runner for Week~2. \\
+W3 $\rightarrow$ W4 & \texttt{extraction\_record} $\rightarrow$ \texttt{lineage\_snapshot} & Partial & Lineage injection in generator; explicit cross-dataset validation (e.g.\ every \texttt{doc\_id} appears as a node) deferred to Phase~2 integration test. \\
+W4 $\rightarrow$ Enforcer & \texttt{lineage\_snapshot} $\rightarrow$ attribution & Yes & Lineage graph consumed by \texttt{contracts/attributor.py}; blast radius in \texttt{violation\_log/}. \\
+W5 $\rightarrow$ Enforcer & \texttt{event\_record} payload & Yes & \texttt{week5\_events.yaml} + JSON Schema for \texttt{DocumentProcessed}; runner validates. \\
+LangSmith $\rightarrow$ AI extensions & \texttt{trace\_record} & Partial & Trace checks implemented in \texttt{ai\_extensions.py}; standalone YAML stub only; not merged into single generator pass for all weeks. \\
+W2 $\rightarrow$ AI extensions & \texttt{verdict\_record} & Partial & LLM output schema validation runs on Week~2 JSONL; full prompt-version hashing not automated in CI. \\
+W3 $\rightarrow$ W5 (logical) & Events derived from processing & Partial & Events are consistent in sample data; explicit cross-reference contract \texttt{payload.doc\_id} $\leftrightarrow$ extractions not enforced in runner yet. \\
+\bottomrule
+\end{tabular}
+\caption{Contract coverage against inter-system interfaces.}
+\label{tab:coverage}
+\end{table}
+
+\noindent
+\textbf{Risk signal.}
+\texttt{Partial} and \texttt{No} entries cluster around \emph{cross-system joins} and \emph{second-week} rubric depth (Courtroom scoring algebra, LangSmith full parity). The highest coverage is on Week~3 and Week~5 artifacts, which were required minima for the interim submission.
+
+% ---------------------------------------------------------------------------
+\section{Validation Run Evidence and Interpretation}
+\label{sec:validation}
+
+Validation used \texttt{contracts/runner.py} against generated contracts and JSONL under \texttt{outputs/} (same snapshot as committed in the repository).
+
+\paragraph{Week 3 --- Document Refinery extractions.}
+Contract \texttt{week3-document-refinery-extractions}. The run executed \textbf{11} checks in total. \textbf{10} passed and \textbf{1} failed; \textbf{0} warnings and \textbf{0} errors at the check level.
+
+The \textbf{failure} is \texttt{week3.extracted\_facts.confidence.range}: \texttt{extracted\_facts[*].confidence} must lie in $[0.0,1.0]$. On this dataset, five fact rows exceed $1.0$ (a deliberate scale skew on a subset of rows to simulate a producer bug). This is not a type error (values are still numeric); it is a \emph{semantic} contract break. Downstream systems that assume a probability scale---for example, ranking facts or feeding the Cartographer's edge weights---would silently mis-rank or mis-weight. The validation run therefore behaves as a \textbf{risk detector}: it surfaces a breaking change that would not be caught by ``not null'' or ``is float'' alone.
+
+\paragraph{Week 5 --- Event sourcing.}
+Contract \texttt{week5-event-sourcing-events}. The run executed \textbf{8} checks; \textbf{all 8 passed} (\textbf{0} failed). Checks include temporal ordering (\texttt{recorded\_at} $\geq$ \texttt{occurred\_at}), monotonic \texttt{sequence\_number} per \texttt{aggregate\_id}, registered \texttt{event\_type}, JSON Schema on \texttt{payload}, and correlation UUID.
+
+\paragraph{Interpretation.}
+Validation is understood here as \textbf{continuous risk assessment}, not a green/red badge for a demo script. A passing Week~5 run does not remove the need for schema evolution monitoring; a failing Week~3 clause triggers investigation and attribution, not automatic data deletion.
+
+% ---------------------------------------------------------------------------
+\section{Reflection: Quality and Learning Depth}
+\label{sec:reflection}
+
+Formalizing contracts forced explicit assumptions that were previously implicit. Three discoveries stand out.
+
+First, \textbf{``confidence'' was treated as a generic float} in mental models, but the platform actually depends on it being a \textbf{bounded probability}. Writing the clause \texttt{min}/\texttt{max} on \texttt{extracted\_facts.confidence} made it obvious that rescaling to $0$--$100$ is a breaking semantic change even when JSON still validates as a number.
+
+Second, \textbf{hidden dependencies} appeared between Week~3 and Week~4: the challenge states that \texttt{doc\_id} and facts become lineage inputs. Until the contract tied \texttt{lineage.downstream} to those fields, it was easy to treat extractions as an isolated export. The graph is not optional metadata; it is the \textbf{blast-radius surface} for violations.
+
+Third, \textbf{validation blind spots} became visible: structural checks alone would have passed the bad confidence rows if the type stayed \texttt{number}. Statistical drift and explicit range clauses are necessary because silent failure is often \emph{distributional}, not syntactic. The shift in mental model is from ``validate the file parses'' to ``validate the \textbf{promise} the file makes to every consumer.''
+
+% ---------------------------------------------------------------------------
+\section*{Closing note}
+The TikZ diagram may be replaced with an exported image (PNG/PDF) from Miro or draw.io without changing the narrative, provided labels remain consistent with Table~\ref{tab:coverage} and Section~\ref{sec:validation}.
+
+\end{document}

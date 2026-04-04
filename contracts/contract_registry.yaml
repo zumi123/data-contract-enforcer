@@ -1,0 +1,94 @@
+# ContractRegistry: inter-system edges → breaking fields aligned with ValidationRunner check_ids
+version: 1
+interfaces:
+  - id: w1_intent_to_w2_verdict
+    producer: week1-intent-code
+    consumer: week2-digital-courtroom
+    artifact: intent_record → verdict_record
+    breaking_fields:
+      - code_refs.file
+      - code_refs.confidence
+    runner_check_ids:
+      - week2.target_ref.exists
+    remediation_file: src/module_0.py
+
+  - id: w3_extractions_to_w4_lineage
+    producer: week3-document-refinery
+    consumer: week4-cartographer
+    artifact: extraction_record → lineage_snapshot
+    breaking_fields:
+      - extracted_facts.confidence
+      - doc_id
+      - extracted_facts
+    runner_check_ids:
+      - week3.extracted_facts.confidence.range
+      - week3.fact_confidence.drift
+      - week3.doc_id.uuid
+    remediation_file: src/week3/extractor.py
+    contract_id: week3-document-refinery-extractions
+    contract_clause_yaml_path: generated_contracts/week3_extractions.yaml
+    schema_clause: schema.extracted_facts.items.confidence
+
+  - id: w4_lineage_to_w7_attributor
+    producer: week4-cartographer
+    consumer: week7-enforcer
+    artifact: lineage_snapshot
+    breaking_fields:
+      - nodes
+      - edges
+    runner_check_ids: []
+    remediation_file: outputs/week4/lineage_snapshots.jsonl
+
+  - id: w5_events_to_w7_runner
+    producer: week5-event-sourcing
+    consumer: week7-enforcer
+    artifact: event_record
+    breaking_fields:
+      - payload
+      - sequence_number
+      - recorded_at
+    runner_check_ids:
+      - week5.payload.json_schema
+      - week5.sequence.monotonic
+      - week5.recorded_after_occurred
+    remediation_file: outputs/week5/events.jsonl
+    contract_id: week5-event-sourcing-events
+    contract_clause_yaml_path: generated_contracts/week5_events.yaml
+    schema_clause: schema.payload
+
+  - id: w2_verdict_to_w7_ai
+    producer: week2-digital-courtroom
+    consumer: week7-ai-extensions
+    artifact: verdict_record
+    breaking_fields:
+      - overall_verdict
+      - confidence
+      - scores
+    runner_check_ids:
+      - llm_output_schema_verdict
+    remediation_file: outputs/week2/verdicts.jsonl
+
+  - id: langsmith_to_w7_ai
+    producer: langsmith
+    consumer: week7-ai-extensions
+    artifact: trace_record
+    breaking_fields:
+      - total_tokens
+      - run_type
+    runner_check_ids:
+      - trace_token_balance
+    remediation_file: outputs/traces/runs.jsonl
+
+  - id: llm_verdict_schema_rate
+    producer: week2-digital-courtroom
+    consumer: week7-ai-extensions
+    artifact: verdict_record
+    breaking_fields:
+      - scores
+      - overall_verdict
+    runner_check_ids:
+      - llm_output_schema_verdict_rate
+    remediation_file: outputs/week2/verdicts.jsonl
+    contract_id: week2-digital-courtroom
+    contract_clause_yaml_path: generated_contracts/week2_verdicts.yaml
+    schema_clause: llm_output_schema

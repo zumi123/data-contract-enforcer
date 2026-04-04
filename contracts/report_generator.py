@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, str(ROOT))
 from contracts._common import load_jsonl
+from contracts.registry import find_by_check_id
 
 
 def load_latest_validation_reports() -> list[dict[str, Any]]:
@@ -41,6 +42,61 @@ def load_violations() -> list[dict[str, Any]]:
             continue
         out.append(rec)
     return out
+
+
+def _action_for_failure(check_id: str, message: str | None) -> str | None:
+    reg = find_by_check_id(check_id)
+    if reg:
+        fpath = reg.get("remediation_file", "")
+        cyaml = reg.get("contract_clause_yaml_path", "")
+        sclause = reg.get("schema_clause", "")
+        cid = reg.get("contract_id", "")
+        return (
+            f"Edit `{fpath}` so data satisfies contract `{cid}` "
+            f"(YAML `{cyaml}`, schema `{sclause}`); runner check `{check_id}`. "
+            f"Detail: {message or 'see validation report'}."
+        )
+    return None
+
+
+def build_recommended_actions(
+    reports: list[dict[str, Any]], violations: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Fully data-driven: driven only by validation results + violation_log + contract_registry."""
+    actions: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for v in violations:
+        cid = str(v.get("check_id") or "")
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        msg = v.get("message") or v.get("metrics", {}).get("violation_rate")
+        line = _action_for_failure(cid, str(msg) if msg is not None else None)
+        if line:
+            actions.append({"priority": len(actions) + 1, "action": line, "source": "violation_log"})
+
+    for rep in reports:
+        for r in rep.get("results", []):
+            if r.get("status") != "FAIL":
+                continue
+            cid = str(r.get("check_id") or "")
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            line = _action_for_failure(cid, r.get("message"))
+            if line:
+                actions.append({"priority": len(actions) + 1, "action": line, "source": "validation_report"})
+
+    if not actions:
+        actions.append(
+            {
+                "priority": 1,
+                "action": "No FAIL rows in loaded reports; run ValidationRunner and ensure contract_registry.yaml maps check_ids.",
+                "source": "fallback",
+            }
+        )
+    return actions[:10]
 
 
 def build_report() -> dict[str, Any]:
@@ -76,23 +132,7 @@ def build_report() -> dict[str, Any]:
         f"adjusted for {critical} critical contract breaches."
     )
 
-    actions = [
-        {
-            "priority": 1,
-            "action": "Update src/week3/extractor.py to emit extracted_facts.confidence as float 0.0–1.0 "
-            "per contract week3-document-refinery-extractions clause extracted_facts.confidence.range.",
-        },
-        {
-            "priority": 2,
-            "action": "Re-run ContractGenerator after the fix and reset schema_snapshots/baselines.json "
-            "statistical baselines for confidence.",
-        },
-        {
-            "priority": 3,
-            "action": "Notify week4-cartographer owners via blast-radius list in lineage.downstream "
-            "before the next lineage snapshot export.",
-        },
-    ]
+    actions = build_recommended_actions(reports, violations)
 
     report = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

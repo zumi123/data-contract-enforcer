@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +23,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from contracts._common import latest_lineage_snapshot, load_jsonl
+from collections import deque
+
+from contracts._common import latest_lineage_snapshot, load_jsonl, utc_now_iso
 
 try:
     from ydata_profiling import ProfileReport  # noqa: F401 — optional; profiling can be slow on large data
@@ -72,31 +75,24 @@ def _flatten_extractions(rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(flat)
 
 
-def _downstream_from_lineage(lineage: dict | None, contract_table: str) -> list[dict[str, Any]]:
+def _lineage_start_nodes_for_extractions(lineage: dict | None) -> list[str]:
     if not lineage:
         return []
-    out: list[dict[str, Any]] = []
-    nodes = {n["node_id"]: n for n in lineage.get("nodes", [])}
-    for e in lineage.get("edges", []):
-        if e.get("target") in nodes and contract_table in (nodes[e["target"]].get("metadata") or {}).get(
-            "path", ""
-        ):
-            pass
-    # Map week3 extractions table to consumers
-    for e in lineage.get("edges", []):
-        src, tgt = e.get("source"), e.get("target")
-        if "extractions" in str(src) or "week3" in str(src) or src == "table::outputs/week3/extractions":
-            meta = nodes.get(tgt, {}).get("metadata") or {}
-            out.append(
-                {
-                    "id": tgt.replace("file::", "").replace("::", "-")[:48],
-                    "description": f"Consumes via {e.get('relationship')}",
-                    "fields_consumed": ["doc_id", "extracted_facts", "extraction_model"],
-                    "breaking_if_changed": ["extracted_facts.confidence", "doc_id"],
-                }
-            )
-    if not out:
-        out = [
+    starts: list[str] = []
+    for n in lineage.get("nodes", []):
+        nid = n.get("node_id", "")
+        path = str((n.get("metadata") or {}).get("path", ""))
+        if "extractions.jsonl" in path or "week3/extractions" in path or nid == "table::outputs/week3/extractions":
+            starts.append(nid)
+        elif "extractions" in nid.lower() and "table::" in nid:
+            starts.append(nid)
+    return starts or ["table::outputs/week3/extractions"]
+
+
+def _downstream_from_lineage(lineage: dict | None, _contract_table: str = "") -> list[dict[str, Any]]:
+    """BFS forward from Week 3 extractions node(s) across edges; populate downstream consumers."""
+    if not lineage:
+        return [
             {
                 "id": "week4-cartographer",
                 "description": "Cartographer ingests doc_id and extracted_facts as node metadata",
@@ -104,7 +100,103 @@ def _downstream_from_lineage(lineage: dict | None, contract_table: str) -> list[
                 "breaking_if_changed": ["extracted_facts.confidence", "doc_id"],
             }
         ]
+    nodes = {n["node_id"]: n for n in lineage.get("nodes", [])}
+    fwd: dict[str, list[dict[str, Any]]] = {}
+    for e in lineage.get("edges", []):
+        s = e.get("source")
+        if s:
+            fwd.setdefault(s, []).append(e)
+    starts = _lineage_start_nodes_for_extractions(lineage)
+    seen: set[str] = set()
+    q: deque[tuple[str, int]] = deque()
+    for s in starts:
+        if s not in seen:
+            seen.add(s)
+            q.append((s, 0))
+    out: list[dict[str, Any]] = []
+    while q:
+        cur, depth = q.popleft()
+        for e in fwd.get(cur, []):
+            tgt = e.get("target")
+            if not tgt or tgt in seen:
+                continue
+            seen.add(tgt)
+            q.append((tgt, depth + 1))
+            meta = nodes.get(tgt, {}).get("metadata") or {}
+            out.append(
+                {
+                    "id": tgt.replace("file::", "").replace("::", "-")[:56],
+                    "description": f"Downstream hop {depth + 1} via {e.get('relationship', 'EDGE')}",
+                    "fields_consumed": ["doc_id", "extracted_facts", "extraction_model"],
+                    "breaking_if_changed": ["extracted_facts.confidence", "doc_id"],
+                    "lineage_target_node_id": tgt,
+                }
+            )
+    if not out:
+        return _downstream_from_lineage(None, "")
     return out[:5]
+
+
+def merge_generator_profile_into_baselines(
+    contract_id: str, drift_check_id: str, mean: float, std: float, n: int
+) -> None:
+    """Persist mean/std for ValidationRunner drift (same key shape as runner)."""
+    path = ROOT / "schema_snapshots" / "baselines.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, Any] = {}
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    key = f"{contract_id}:{drift_check_id}"
+    data[key] = {
+        "mean": mean,
+        "std": max(float(std), 1e-9),
+        "n": n,
+        "source": "contract_generator",
+        "updated_at": utc_now_iso(),
+    }
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _llm_annotate_column(column: str, samples: list[Any], adjacent: str) -> dict[str, Any]:
+    """Optional OpenAI call for ambiguous columns; stub when no API key."""
+    stub = _llm_annotations_stub(column, samples)
+    key = os.environ.get("OPENAI_API_KEY")
+    if not key:
+        return {**stub, "llm_invocation": "skipped_no_OPENAI_API_KEY"}
+    try:
+        import urllib.error
+        import urllib.request
+
+        prompt = (
+            f"Data contract column `{column}`. Sample values: {samples[:8]}. "
+            f"Adjacent context: {adjacent}. Reply with one line each: DESCRIPTION; RULE; CROSS_COLUMN."
+        )
+        body = json.dumps(
+            {
+                "model": os.environ.get("OPENAI_CONTRACT_MODEL", "gpt-4o-mini"),
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 300,
+            }
+        ).encode()
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=body,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            payload = json.loads(resp.read().decode())
+        text = payload["choices"][0]["message"]["content"]
+        parts = [p.strip() for p in text.replace("\n", ";").split(";") if p.strip()]
+        return {
+            "description": parts[0] if parts else text[:400],
+            "business_rule": parts[1] if len(parts) > 1 else "see_llm_response",
+            "cross_column": parts[2] if len(parts) > 2 else adjacent,
+            "llm_invocation": "openai_chat_completions",
+            "raw_excerpt": text[:800],
+        }
+    except Exception as ex:
+        return {**stub, "llm_invocation": "error", "llm_error": str(ex)}
 
 
 def _llm_annotations_stub(column: str, samples: list[Any]) -> dict[str, Any]:
@@ -126,6 +218,17 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
 
     downstream = _downstream_from_lineage(lineage, "extractions.jsonl")
     samples = fc.dropna().head(5).tolist() if not fc.empty else []
+    generation_warnings: list[str] = []
+    if nprof.get("count", 0) > 0:
+        m = float(nprof["mean"])
+        if m > 0.99:
+            generation_warnings.append(
+                "confidence mean > 0.99 — likely clamped at ceiling; clause annotated with generator_distribution_warning"
+            )
+        if m < 0.01:
+            generation_warnings.append(
+                "confidence mean < 0.01 — likely broken or empty signal; clause annotated with generator_distribution_warning"
+            )
 
     contract_id = "week3-document-refinery-extractions"
     # String column samples (dominant values) for reviewer trust
@@ -168,6 +271,15 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             "min": 0.0,
             "max": 1.0,
             "severity": "CRITICAL",
+            **(
+                {
+                    "generator_distribution_warning": (
+                        f"Observed mean={nprof['mean']:.4f} outside healthy (0.01, 0.99) — review scale"
+                    )
+                }
+                if nprof.get("count") and (float(nprof["mean"]) > 0.99 or float(nprof["mean"]) < 0.01)
+                else {}
+            ),
         },
         {
             "id": "week3.entities.type.enum",
@@ -326,9 +438,17 @@ def build_week3_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             "fact_row_count": len(flat),
         },
         "llm_annotations": {
-            "extracted_facts.confidence": _llm_annotations_stub("extracted_facts.confidence", samples),
+            "extracted_facts.confidence": _llm_annotate_column(
+                "extracted_facts.confidence",
+                samples,
+                f"adjacent_columns={list(flat.columns)}",
+            ),
         },
-        "enforcer": {"contract_id": contract_id, "machine_checks": machine_checks},
+        "enforcer": {
+            "contract_id": contract_id,
+            "machine_checks": machine_checks,
+            "generation_warnings": generation_warnings,
+        },
     }
     return doc
 
@@ -484,7 +604,7 @@ def build_week5_contract(source: Path, lineage: dict | None) -> dict[str, Any]:
             if not ev_df.empty and "event_type" in ev_df.columns
             else {},
         },
-        "enforcer": {"contract_id": contract_id, "machine_checks": machine_checks},
+        "enforcer": {"contract_id": contract_id, "machine_checks": machine_checks, "generation_warnings": []},
     }
 
 
@@ -723,6 +843,27 @@ def main() -> None:
             continue
         (out_dir / name).write_text(yaml.safe_dump(doc, sort_keys=False, default_flow_style=False), encoding="utf-8")
         print("Wrote", out_dir / name)
+
+        if is_week3 and not is_week5:
+            npconf = (doc.get("profiling") or {}).get("numeric", {}).get("extracted_facts.confidence") or {}
+            if npconf.get("count"):
+                merge_generator_profile_into_baselines(
+                    doc["id"],
+                    "week3.fact_confidence.drift",
+                    float(npconf["mean"]),
+                    float(npconf.get("std") or 1e-9),
+                    int(npconf["count"]),
+                )
+        elif is_week5:
+            npseq = (doc.get("profiling") or {}).get("numeric", {}).get("sequence_number") or {}
+            if npseq.get("count"):
+                merge_generator_profile_into_baselines(
+                    doc["id"],
+                    "week5.event_numeric.drift",
+                    float(npseq["mean"]),
+                    float(npseq.get("std") or 1e-9),
+                    int(npseq["count"]),
+                )
 
     # Optional: emit week1, week4, langsmith minimal contracts when --all
     if args.all:

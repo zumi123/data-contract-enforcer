@@ -107,17 +107,8 @@ quality:
 lineage:
   upstream: []
   downstream:
-  - id: table-outputs/week3/extractions
-    description: Consumes via PRODUCES
-    fields_consumed:
-    - doc_id
-    - extracted_facts
-    - extraction_model
-    breaking_if_changed:
-    - extracted_facts.confidence
-    - doc_id
   - id: src/week4/cartographer.py
-    description: Consumes via CONSUMES
+    description: Downstream hop 1 via CONSUMES
     fields_consumed:
     - doc_id
     - extracted_facts
@@ -125,15 +116,7 @@ lineage:
     breaking_if_changed:
     - extracted_facts.confidence
     - doc_id
-  - id: table-extracted_facts.confidence
-    description: Consumes via PRODUCES
-    fields_consumed:
-    - doc_id
-    - extracted_facts
-    - extraction_model
-    breaking_if_changed:
-    - extracted_facts.confidence
-    - doc_id
+    lineage_target_node_id: file::src/week4/cartographer.py
 profiling:
   numeric:
     extracted_facts.confidence:
@@ -165,6 +148,7 @@ llm_annotations:
     business_rule: extracted_facts.confidence must remain consistent with upstream
       document processing.
     cross_column: Correlate with doc_id and source_hash for traceability.
+    llm_invocation: skipped_no_OPENAI_API_KEY
 enforcer:
   contract_id: week3-document-refinery-extractions
   machine_checks:
@@ -192,6 +176,8 @@ enforcer:
     min: 0.0
     max: 1.0
     severity: CRITICAL
+    generator_distribution_warning: "Observed mean=5.8000 outside healthy (0.01, 0.99)\
+      \ \u2014 review scale"
   - id: week3.entities.type.enum
     column_name: entities[*].type
     check_type: enum
@@ -226,3 +212,6 @@ enforcer:
     column_name: extracted_facts[*].confidence
     check_type: statistical_drift
     severity: HIGH
+  generation_warnings:
+  - "confidence mean > 0.99 \u2014 likely clamped at ceiling; clause annotated with\
+    \ generator_distribution_warning"

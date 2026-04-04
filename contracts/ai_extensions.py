@@ -107,6 +107,16 @@ def validate_prompt_inputs(extractions_path: Path, schema_path: Path, quarantine
     return {"quarantined": len(bad), "status": "FAIL" if bad else "PASS", "path": str(quarantine_dir)}
 
 
+VIOLATION_RATE_WARN_THRESHOLD = 0.02
+
+
+def _append_violation_log_warn(entry: dict[str, Any]) -> None:
+    p = ROOT / "violation_log" / "violations.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
 def verdict_schema_violations(verdicts_path: Path) -> dict[str, Any]:
     rows = load_jsonl(verdicts_path)
     violations = 0
@@ -134,8 +144,27 @@ def verdict_schema_violations(verdicts_path: Path) -> dict[str, Any]:
         "baseline_violation_rate": baseline_rate,
     }
     metrics_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    warn = trend == "rising"
-    return {**payload, "status": "WARN" if warn and rate > 0 else "PASS"}
+    should_warn = rate > VIOLATION_RATE_WARN_THRESHOLD or (
+        trend == "rising" and rate > baseline_rate + 0.001
+    )
+    if should_warn and total > 0:
+        _append_violation_log_warn(
+            {
+                "violation_id": str(__import__("uuid").uuid4()),
+                "check_id": "llm_output_schema_verdict_rate",
+                "detected_at": utc_now_iso(),
+                "type": "llm_output_schema",
+                "status": "WARN",
+                "message": f"LLM verdict schema violation_rate={rate:.4f} exceeds threshold or rising vs baseline",
+                "metrics": payload,
+                "source_path": str(
+                    verdicts_path.relative_to(ROOT)
+                    if str(verdicts_path).startswith(str(ROOT))
+                    else verdicts_path
+                ),
+            }
+        )
+    return {**payload, "status": "WARN" if should_warn else "PASS"}
 
 
 def trace_contract_checks(traces_path: Path) -> dict[str, Any]:
@@ -156,36 +185,50 @@ def trace_contract_checks(traces_path: Path) -> dict[str, Any]:
     return {"trace_records": len(rows), "trace_violations": fails, "status": "FAIL" if fails else "PASS"}
 
 
+def run_all_extensions(
+    week3_extractions: Path,
+    week2_verdicts: Path,
+    traces: Path,
+    embedding_baseline: Path,
+) -> dict[str, Any]:
+    """Single entry: all three AI extensions (embedding, prompt input, LLM output + traces)."""
+    ext = load_jsonl(week3_extractions)
+    texts: list[str] = []
+    for r in ext:
+        for f in r.get("extracted_facts") or []:
+            t = f.get("text")
+            if t:
+                texts.append(str(t))
+    drift = check_embedding_drift(texts, embedding_baseline)
+
+    prompt_schema = ROOT / "generated_contracts" / "prompt_inputs" / "week3_extraction_prompt_input.json"
+    quarantine = ROOT / "outputs" / "quarantine"
+    prompt_res = validate_prompt_inputs(week3_extractions, prompt_schema, quarantine)
+
+    verdict_res = verdict_schema_violations(week2_verdicts)
+    trace_res = trace_contract_checks(traces)
+    return {
+        "embedding_drift": drift,
+        "prompt_input_validation": prompt_res,
+        "verdict_llm_output": verdict_res,
+        "langsmith_traces": trace_res,
+    }
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="AI Contract Extensions")
+    ap = argparse.ArgumentParser(description="AI Contract Extensions (single entry: all extensions)")
     ap.add_argument("--week3-extractions", default="outputs/week3/extractions.jsonl")
     ap.add_argument("--week2-verdicts", default="outputs/week2/verdicts.jsonl")
     ap.add_argument("--traces", default="outputs/traces/runs.jsonl")
     ap.add_argument("--baseline", default="schema_snapshots/embedding_baselines.npz")
     args = ap.parse_args()
 
-    ext = load_jsonl(ROOT / args.week3_extractions)
-    texts = []
-    for r in ext:
-        for f in r.get("extracted_facts") or []:
-            t = f.get("text")
-            if t:
-                texts.append(str(t))
-    drift = check_embedding_drift(texts, ROOT / args.baseline)
-
-    prompt_schema = ROOT / "generated_contracts" / "prompt_inputs" / "week3_extraction_prompt_input.json"
-    quarantine = ROOT / "outputs" / "quarantine"
-    prompt_res = validate_prompt_inputs(ROOT / args.week3_extractions, prompt_schema, quarantine)
-
-    verdict_res = verdict_schema_violations(ROOT / args.week2_verdicts)
-    trace_res = trace_contract_checks(ROOT / args.traces)
-
-    out = {
-        "embedding_drift": drift,
-        "prompt_input_validation": prompt_res,
-        "verdict_llm_output": verdict_res,
-        "langsmith_traces": trace_res,
-    }
+    out = run_all_extensions(
+        ROOT / args.week3_extractions,
+        ROOT / args.week2_verdicts,
+        ROOT / args.traces,
+        ROOT / args.baseline,
+    )
     print(json.dumps(out, indent=2))
 
 
